@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <title>Для тебя</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #06060c; color: #f5f7ff;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+    .title {
+      position: fixed; top: 8%; width: 100%; text-align: center;
+      font-size: 20px; letter-spacing: 0.04em; color: #7dd3fc;
+      text-shadow: 0 0 18px rgba(56, 189, 248, 0.8);
+      pointer-events: none;
+    }
+    .code-window {
+      position: fixed; left: 6%; right: 6%; bottom: 4%; height: 26%;
+      border-radius: 14px;
+      background: rgba(15, 23, 42, 0.8);
+      border: 1px solid rgba(125, 211, 252, 0.22);
+      backdrop-filter: blur(10px);
+      overflow: hidden;
+      padding: 12px 14px;
+    }
+    .code-scroll {
+      font-size: 12px; line-height: 1.45; color: #bae6fd;
+      white-space: pre;
+      animation: scrollCode 14s linear infinite;
+    }
+    @keyframes scrollCode {
+      0% { transform: translateY(65%); }
+      100% { transform: translateY(-110%); }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div class="title" id="title">для тебя:</div>
+  <div class="code-window">
+    <div class="code-scroll" id="code"></div>
+  </div>
+
+  <script>
+    const tg = window.Telegram?.WebApp;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+      tg.setHeaderColor?.('#06060c');
+      tg.setBackgroundColor?.('#06060c');
+    }
+
+    const params = new URLSearchParams(location.search);
+    const to = params.get('to');
+    if (to) document.getElementById('title').textContent = `для ${to}:`;
+
+    document.getElementById('code').textContent = [
+      'def pulse_heart(t):',
+      '    for i in range(points):',
+      '        x = 16 * sin(t_i)**3',
+      '        y = 13*cos(t_i) - 5*cos(2*t_i) - 2*cos(3*t_i) - cos(4*t_i)',
+      '        draw_spark(x, y, glow="cyan")',
+      '    if phase > 0.7:',
+      '        scatter_sparks()',
+      'return frame'
+    ].join('\n');
+
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    let w, h, dpr;
+
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      w = canvas.width = innerWidth * dpr;
+      h = canvas.height = innerHeight * dpr;
+    }
+    addEventListener('resize', resize);
+    resize();
+
+    const glyphs = ['.', ':', '*', '+', '#', '@'];
+    const pts = [];
+    for (let i = 0; i < 650; i++) {
+      const a = (i / 650) * Math.PI * 2;
+      const hx = 16 * Math.pow(Math.sin(a), 3);
+      const hy = -(13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a));
+      const jitter = 0.75 + Math.random() * 0.3;
+      pts.push({
+        hx: hx * jitter,
+        hy: hy * jitter,
+        vx: (Math.random() - 0.5) * 2.2,
+        vy: (Math.random() - 0.5) * 2.2 - 0.6,
+        ch: glyphs[i % glyphs.length]
+      });
+    }
+
+    const start = performance.now();
+    function frame(now) {
+      const t = ((now - start) / 1000) % 9;
+      const appear = Math.min(1, t / 2.2);
+      const scatter = t > 5.5 ? Math.min(1, (t - 5.5) / 3) : 0;
+      const beat = 1 + 0.08 * Math.sin(t * 5);
+
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = 'rgba(6, 6, 12, 0.28)';
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.globalCompositeOperation = 'lighter';
+      const cx = w * 0.5;
+      const cy = h * 0.44;
+      const scale = Math.min(w, h) * 0.014 * appear * beat;
+
+      ctx.font = `${Math.round(12 * dpr)}px monospace`;
+      for (const p of pts) {
+        const x = cx + p.hx * scale + p.vx * scatter * 160 * dpr;
+        const y = cy + p.hy * scale + p.vy * scatter * 160 * dpr;
+        const alpha = (1 - scatter * 0.92) * (0.45 + 0.55 * appear);
+        ctx.fillStyle = `rgba(56, 189, 248, ${alpha})`;
+        ctx.fillText(p.ch, x, y);
+      }
+
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>
