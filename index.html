@@ -43,6 +43,41 @@
 
       const clamp01 = x => Math.max(0, Math.min(1, x));
 
+      function traceHeartPath(c, x, y, s) {
+        c.beginPath();
+        c.moveTo(x, y + s * 0.35);
+        c.bezierCurveTo(x - s * 0.95, y - s * 0.35, x - s * 0.95, y - s * 1.15, x, y - s * 0.45);
+        c.bezierCurveTo(x + s * 0.95, y - s * 1.15, x + s * 0.95, y - s * 0.35, x, y + s * 0.35);
+        c.closePath();
+      }
+
+      // Фоновый дождик из очень маленьких сердец с затухающим более мелким и тусклым следом
+      const RAIN_COUNT = 75;
+      const TRAIL_LEN = 7;
+
+      function makeRainDrop(randomY = false) {
+        const size = (2.4 + Math.random() * 2.4) * dpr;
+        const speed = (1.5 + Math.random() * 2.4) * dpr;
+        const x = Math.random() * w;
+        const y = randomY ? Math.random() * h : -size * 3 - Math.random() * 80 * dpr;
+        const trail = [];
+        for (let k = 0; k < TRAIL_LEN; k++) {
+          trail.push({ x, y: y - k * speed * 1.35 });
+        }
+        return {
+          x, y,
+          vx: (Math.random() - 0.5) * 0.35 * dpr,
+          vy: speed,
+          size,
+          alpha: 0.24 + Math.random() * 0.24,
+          hue: 342 + Math.random() * 14,
+          sway: Math.random() * Math.PI * 2,
+          trail
+        };
+      }
+
+      const rain = Array.from({ length: RAIN_COUNT }, () => makeRainDrop(true));
+
       function isInsideHeart3D(x, y, z) {
         const x2 = x * x;
         const z2 = z * z;
@@ -110,9 +145,41 @@
         const beatScale = 1 + 0.13 * pulse;
 
         ctx.globalCompositeOperation = 'source-over';
-        ctx.fillStyle = 'rgba(6, 5, 10, 0.34)';
+        ctx.fillStyle = '#06050a';
         ctx.fillRect(0, 0, w, h);
 
+        // 1) Дождик сзади из крошечных сердец + ещё более мелкий и тусклый след
+        for (let i = 0; i < rain.length; i++) {
+          const d = rain[i];
+          d.sway += 0.03;
+          d.x += d.vx + Math.sin(d.sway) * 0.16 * dpr;
+          d.y += d.vy;
+
+          d.trail.unshift({ x: d.x, y: d.y });
+          if (d.trail.length > TRAIL_LEN) d.trail.pop();
+
+          // Сначала след (от хвоста к голове) — меньше и тусклее самого сердца
+          for (let k = d.trail.length - 1; k >= 1; k--) {
+            const tPos = d.trail[k];
+            const ratio = 1 - k / TRAIL_LEN; // 1 -> 0
+            const trailSize = d.size * (0.35 + 0.25 * ratio); // строго меньше сердца
+            const trailAlpha = d.alpha * 0.28 * ratio * ratio; // заметно тусклее
+            traceHeartPath(ctx, tPos.x, tPos.y, trailSize);
+            ctx.fillStyle = `hsla(${d.hue}, 82%, 44%, ${trailAlpha})`;
+            ctx.fill();
+          }
+
+          // Само маленькое сердце дождя
+          traceHeartPath(ctx, d.x, d.y, d.size);
+          ctx.fillStyle = `hsla(${d.hue}, 92%, 58%, ${d.alpha})`;
+          ctx.fill();
+
+          if (d.y - d.size * TRAIL_LEN * 2 > h) {
+            rain[i] = makeRainDrop(false);
+          }
+        }
+
+        // 2) Центральное 3D-сердце поверх дождя
         const cx = w * 0.5;
         const cy = h * 0.5;
 
