@@ -3,45 +3,56 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-  <title>Для тебя</title>
+  <title>Rose to 3D Heart</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
       width: 100%; height: 100%; overflow: hidden;
-      background: #06060c; color: #f5f7ff;
+      background: #06050a; color: #ffe4ea;
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      touch-action: none;
     }
-    canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
-    .title {
-      position: fixed; top: 8%; width: 100%; text-align: center;
-      font-size: 20px; letter-spacing: 0.04em; color: #7dd3fc;
-      text-shadow: 0 0 18px rgba(56, 189, 248, 0.8);
-      pointer-events: none;
+    canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+    .hud {
+      position: fixed; top: 14px; left: 16px; right: 16px;
+      display: flex; justify-content: space-between; align-items: center;
+      pointer-events: none; font-size: 11px; letter-spacing: 0.12em;
+      color: rgba(255, 190, 205, 0.72); text-transform: uppercase;
+    }
+    .pill {
+      padding: 4px 10px; border-radius: 999px;
+      background: rgba(36, 9, 18, 0.65);
+      border: 1px solid rgba(255, 80, 120, 0.28);
     }
     .code-window {
-      position: fixed; left: 6%; right: 6%; bottom: 4%; height: 26%;
+      position: fixed; left: 6%; right: 6%; bottom: 4%; height: 22%;
       border-radius: 14px;
-      background: rgba(15, 23, 42, 0.8);
-      border: 1px solid rgba(125, 211, 252, 0.22);
+      background: rgba(18, 8, 14, 0.78);
+      border: 1px solid rgba(255, 92, 128, 0.24);
       backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
       overflow: hidden;
-      padding: 12px 14px;
+      padding: 10px 14px;
+      pointer-events: none;
     }
     .code-scroll {
-      font-size: 12px; line-height: 1.45; color: #bae6fd;
+      font-size: 11.5px; line-height: 1.45; color: #fecdd3;
       white-space: pre;
-      animation: scrollCode 14s linear infinite;
+      animation: scrollCode 16s linear infinite;
     }
     @keyframes scrollCode {
-      0% { transform: translateY(65%); }
-      100% { transform: translateY(-110%); }
+      0% { transform: translateY(70%); }
+      100% { transform: translateY(-115%); }
     }
   </style>
 </head>
 <body>
   <canvas id="c"></canvas>
-  <div class="title" id="title">для тебя:</div>
+  <div class="hud">
+    <span class="pill" id="phase">ROSE</span>
+    <span class="pill">TAP: PULSE · DRAG: 3D</span>
+  </div>
   <div class="code-window">
     <div class="code-scroll" id="code"></div>
   </div>
@@ -51,81 +62,186 @@
     if (tg) {
       tg.ready();
       tg.expand();
-      tg.setHeaderColor?.('#06060c');
-      tg.setBackgroundColor?.('#06060c');
+      tg.disableVerticalSwipes?.();
+      tg.setHeaderColor?.('#06050a');
+      tg.setBackgroundColor?.('#06050a');
     }
 
-    const params = new URLSearchParams(location.search);
-    const to = params.get('to');
-    if (to) document.getElementById('title').textContent = `для ${to}:`;
-
     document.getElementById('code').textContent = [
-      'def pulse_heart(t):',
-      '    for i in range(points):',
-      '        x = 16 * sin(t_i)**3',
-      '        y = 13*cos(t_i) - 5*cos(2*t_i) - 2*cos(3*t_i) - cos(4*t_i)',
-      '        draw_spark(x, y, glow="cyan")',
-      '    if phase > 0.7:',
-      '        scatter_sparks()',
-      'return frame'
+      'phase = bloom_rose(t)',
+      'morph = smoothstep(5.2, 7.6, t)',
+      'for p in particles:',
+      '    pos = lerp(p.rose, p.heart3d, morph)',
+      '    beat = 1.0 + 0.11 * lub_dub(t)',
+      '    draw_glow(project(pos * beat, rot_y, rot_x))'
     ].join('\n');
 
     const canvas = document.getElementById('c');
     const ctx = canvas.getContext('2d');
-    let w, h, dpr;
+    let w = 0, h = 0, dpr = 1;
 
     function resize() {
       dpr = Math.min(window.devicePixelRatio || 1, 2);
-      w = canvas.width = innerWidth * dpr;
-      h = canvas.height = innerHeight * dpr;
+      w = canvas.width = Math.floor(innerWidth * dpr);
+      h = canvas.height = Math.floor(innerHeight * dpr);
     }
     addEventListener('resize', resize);
     resize();
 
-    const glyphs = ['.', ':', '*', '+', '#', '@'];
-    const pts = [];
-    for (let i = 0; i < 650; i++) {
-      const a = (i / 650) * Math.PI * 2;
-      const hx = 16 * Math.pow(Math.sin(a), 3);
-      const hy = -(13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a));
-      const jitter = 0.75 + Math.random() * 0.3;
-      pts.push({
-        hx: hx * jitter,
-        hy: hy * jitter,
-        vx: (Math.random() - 0.5) * 2.2,
-        vy: (Math.random() - 0.5) * 2.2 - 0.6,
-        ch: glyphs[i % glyphs.length]
+    const clamp01 = x => Math.max(0, Math.min(1, x));
+    const smoothstep = (e0, e1, x) => {
+      const t = clamp01((x - e0) / (e1 - e0));
+      return t * t * (3 - 2 * t);
+    };
+
+    // Генерация облака точек: координаты розы и координаты 3D-сердца
+    const COUNT = 1500;
+    const particles = [];
+
+    for (let i = 0; i < COUNT; i++) {
+      // 1) Роза (филлотаксис / спиральные лепестки)
+      const u = i / COUNT;
+      const petals = 6.5;
+      const theta = i * 2.3999632; // золотой угол
+      const r = Math.pow(u, 0.58);
+      const wave = Math.sin(theta * petals + r * 6.0);
+      const rx = Math.cos(theta) * r * (1.05 + 0.22 * wave);
+      const rz = Math.sin(theta) * r * (1.05 + 0.22 * wave);
+      const ry = (r * r * 0.95 - 0.35) + 0.14 * Math.cos(theta * 3 - r * 4);
+
+      // 2) Объёмное 3D-сердце
+      const t = Math.random() * Math.PI * 2;
+      const layer = (Math.random() - 0.5) * 2; // глубина
+      const shell = 0.72 + 0.28 * Math.cbrt(Math.random());
+      const hx = 16 * Math.pow(Math.sin(t), 3) * shell;
+      const hy = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) * shell;
+      const hz = layer * 7.5 * Math.sin(Math.min(Math.PI, Math.abs(Math.sin(t)) * Math.PI + 0.25)) * shell;
+
+      particles.push({
+        rose: { x: rx * 14, y: ry * 14, z: rz * 14, r },
+        heart: { x: hx * 0.92, y: hy * 0.92, z: hz * 0.92 },
+        phase: Math.random() * Math.PI * 2,
+        size: 1.1 + Math.random() * 1.9,
+        hue: 342 + Math.random() * 18
       });
     }
 
-    const start = performance.now();
-    function frame(now) {
-      const t = ((now - start) / 1000) % 9;
-      const appear = Math.min(1, t / 2.2);
-      const scatter = t > 5.5 ? Math.min(1, (t - 5.5) / 3) : 0;
-      const beat = 1 + 0.08 * Math.sin(t * 5);
+    // Управление поворотом и импульсом от тапа
+    let rotY = 0;
+    let rotX = -0.18;
+    let dragX = 0, dragY = 0;
+    let dragging = false, lastX = 0, lastY = 0;
+    let tapBoost = 0;
+
+    canvas.addEventListener('pointerdown', e => {
+      dragging = true;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      tapBoost = 1.0;
+    });
+    addEventListener('pointermove', e => {
+      if (!dragging) return;
+      dragX += (e.clientX - lastX) * 0.008;
+      dragY += (e.clientY - lastY) * 0.006;
+      lastX = e.clientX;
+      lastY = e.clientY;
+    });
+    addEventListener('pointerup', () => { dragging = false; });
+
+    addEventListener('deviceorientation', e => {
+      if (e.gamma == null || e.beta == null) return;
+      dragX += (e.gamma * 0.0006);
+      dragY = Math.max(-0.5, Math.min(0.5, (e.beta - 45) * 0.004));
+    }, { passive: true });
+
+    // Двойной удар пульса (lub-dub)
+    function heartbeat(sec) {
+      const p = sec % 1.05;
+      const lub = Math.exp(-Math.pow((p - 0.14) / 0.06, 2));
+      const dub = 0.65 * Math.exp(-Math.pow((p - 0.32) / 0.055, 2));
+      return lub + dub;
+    }
+
+    const phaseEl = document.getElementById('phase');
+    const t0 = performance.now();
+
+    function render(now) {
+      const cycle = ((now - t0) / 1000) % 16; // 0..5.2 роза, 5.2..7.6 морф, 7.6..16 3D сердце
+      const bloom = smoothstep(0.2, 4.4, cycle);
+      const morph = smoothstep(5.2, 7.6, cycle);
+
+      phaseEl.textContent = morph < 0.15 ? 'ROSE' : morph < 0.85 ? 'MORPH' : '3D HEART';
+
+      tapBoost *= 0.94;
+      const pulse = heartbeat(now / 1000) * (morph > 0.4 ? 1 : 0.25) + tapBoost * 0.55;
+      const beatScale = 1 + 0.11 * pulse;
+
+      rotY = now * 0.00055 * (0.35 + 0.85 * morph) + dragX;
+      const curRotX = rotX + dragY * 0.35;
+
+      const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
+      const cosX = Math.cos(curRotX), sinX = Math.sin(curRotX);
 
       ctx.globalCompositeOperation = 'source-over';
-      ctx.fillStyle = 'rgba(6, 6, 12, 0.28)';
+      ctx.fillStyle = 'rgba(6, 5, 10, 0.24)';
       ctx.fillRect(0, 0, w, h);
 
-      ctx.globalCompositeOperation = 'lighter';
       const cx = w * 0.5;
-      const cy = h * 0.44;
-      const scale = Math.min(w, h) * 0.014 * appear * beat;
+      const cy = h * 0.42;
+      const fov = Math.min(w, h) * 0.95;
+      const baseScale = Math.min(w, h) * 0.036;
 
-      ctx.font = `${Math.round(12 * dpr)}px monospace`;
-      for (const p of pts) {
-        const x = cx + p.hx * scale + p.vx * scatter * 160 * dpr;
-        const y = cy + p.hy * scale + p.vy * scatter * 160 * dpr;
-        const alpha = (1 - scatter * 0.92) * (0.45 + 0.55 * appear);
-        ctx.fillStyle = `rgba(56, 189, 248, ${alpha})`;
-        ctx.fillText(p.ch, x, y);
+      // Проекция и сортировка по глубине
+      const projected = new Array(COUNT);
+      for (let i = 0; i < COUNT; i++) {
+        const p = particles[i];
+        const rOpen = 0.25 + 0.75 * bloom;
+
+        let x = (p.rose.x * rOpen) * (1 - morph) + p.heart.x * morph;
+        let y = (p.rose.y * rOpen) * (1 - morph) + p.heart.y * morph;
+        let z = (p.rose.z * rOpen) * (1 - morph) + p.heart.z * morph;
+
+        // Лёгкое дыхание + реакция на тап
+        const jitter = Math.sin(now * 0.003 + p.phase) * 0.18 * (1 + tapBoost * 3.5);
+        x = x * beatScale + jitter;
+        y = y * beatScale + jitter;
+        z = z * beatScale;
+
+        // Поворот вокруг Y
+        const x1 = x * cosY - z * sinY;
+        const z1 = x * sinY + z * cosY;
+        // Поворот вокруг X
+        const y2 = y * cosX - z1 * sinX;
+        const z2 = y * sinX + z1 * cosX;
+
+        const depth = z2 + 34;
+        const persp = fov / Math.max(8, depth);
+
+        projected[i] = {
+          sx: cx + x1 * baseScale * (persp / 28),
+          sy: cy + y2 * baseScale * (persp / 28),
+          z: z2,
+          size: p.size * dpr * Math.min(2.4, persp / 26),
+          hue: p.hue,
+          alpha: clamp01((0.35 + 0.65 * bloom) * (0.45 + 0.55 * clamp01((z2 + 18) / 36)))
+        };
       }
 
-      requestAnimationFrame(frame);
+      projected.sort((a, b) => a.z - b.z);
+
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < COUNT; i++) {
+        const pt = projected[i];
+        const light = 52 + Math.min(28, pulse * 26);
+        ctx.fillStyle = `hsla(${pt.hue}, 96%, ${light}%, ${pt.alpha})`;
+        ctx.beginPath();
+        ctx.arc(pt.sx, pt.sy, pt.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      requestAnimationFrame(render);
     }
-    requestAnimationFrame(frame);
+    requestAnimationFrame(render);
   </script>
 </body>
 </html>
