@@ -18,7 +18,8 @@
       position: fixed; top: 14px; left: 16px; right: 16px;
       display: flex; justify-content: space-between; align-items: center;
       pointer-events: none; font-size: 11px; letter-spacing: 0.12em;
-      color: rgba(255, 190, 205, 0.78); text-transform: uppercase;
+      color: rgba(255, 195, 208, 0.82); text-transform: uppercase;
+      z-index: 2;
     }
     .pill {
       padding: 4px 10px; border-radius: 999px;
@@ -26,13 +27,14 @@
       border: 1px solid rgba(255, 80, 120, 0.32);
     }
     .code-window {
-      position: fixed; left: 6%; right: 6%; bottom: 4%; height: 22%;
+      position: fixed; left: 6%; right: 6%; bottom: 4%; height: 21%;
       border-radius: 14px;
-      background: rgba(18, 8, 14, 0.84);
+      background: rgba(16, 7, 13, 0.86);
       border: 1px solid rgba(255, 92, 128, 0.25);
       overflow: hidden;
       padding: 10px 14px;
       pointer-events: none;
+      z-index: 2;
     }
     .code-scroll {
       font-size: 11.5px; line-height: 1.45; color: #fecdd3;
@@ -67,11 +69,11 @@
       }
 
       document.getElementById('code').textContent = [
-        'rose = cup_petals(turns=5.5, flare=bloom)',
-        'heart3d = parametric_heart_volume()',
-        'morph = smoothstep(5.5, 7.8, cycle)',
-        'pos = lerp(rose, heart3d, morph)',
-        'beat = 1.0 + 0.12 * lub_dub(t)'
+        'rose = load_photo_sprite("./rose.png")',
+        'morph = smoothstep(4.8, 7.2, cycle)',
+        'heart_vol = sample_solid_heart_3d(N=2200)',
+        'pos = project(heart_vol * beat, rot_y, rot_x)',
+        'render_glow_volume(pos)'
       ].join('\n');
 
       const canvas = document.getElementById('c');
@@ -92,46 +94,73 @@
         return t * t * (3 - 2 * t);
       };
 
-      const COUNT = 1600;
+      // Спрайт розы с удалением белого фона (из ./rose.png в репозитории)
+      const roseSprite = document.createElement('canvas');
+      const rsCtx = roseSprite.getContext('2d');
+      let roseReady = false;
+
+      const roseImg = new Image();
+      roseImg.crossOrigin = 'anonymous';
+      roseImg.onload = () => {
+        roseSprite.width = roseImg.naturalWidth || 256;
+        roseSprite.height = roseImg.naturalHeight || 256;
+        rsCtx.drawImage(roseImg, 0, 0, roseSprite.width, roseSprite.height);
+        const imgData = rsCtx.getImageData(0, 0, roseSprite.width, roseSprite.height);
+        const d = imgData.data;
+        for (let i = 0; i < d.length; i += 4) {
+          const r = d[i], g = d[i + 1], b = d[i + 2];
+          // Убираем светлый фон вокруг бутона, сохраняя тёмно-бордовые края
+          const whiteness = Math.min(r, g, b);
+          const redDominance = r - Math.max(g, b);
+          if (whiteness > 215 && redDominance < 35) {
+            d[i + 3] = 0;
+          } else if (whiteness > 175 && redDominance < 55) {
+            d[i + 3] = Math.round(((215 - whiteness) / 40) * 255);
+          }
+        }
+        rsCtx.putImageData(imgData, 0, 0);
+        roseReady = true;
+      };
+      roseImg.src = './rose.png';
+
+      // Полностью объёмное 3D-сердце (rejection sampling внутри 3D-поверхности сердца)
+      function isInsideHeart3D(x, y, z) {
+        // Неявная 3D-формула сердца (Taubin / объёмное сердце)
+        const x2 = x * x;
+        const z2 = z * z;
+        const y2 = y * y;
+        const a = x2 + (9 / 4) * z2 + y2 - 1;
+        return a * a * a - x2 * y2 * y - (9 / 200) * z2 * y2 * y <= 0;
+      }
+
+      const COUNT = 2200;
       const particles = [];
+      let attempts = 0;
 
-      for (let i = 0; i < COUNT; i++) {
-        // 1) Роза: концентрические лепестки с отворотом краёв (без конуса/пирамиды)
-        const ring = Math.floor(Math.pow(i / COUNT, 0.72) * 7); // 0..6 слоёв лепестков
-        const petalsInRing = 5 + ring * 2;
-        const idxInRing = i % petalsInRing;
-        const baseAngle = (idxInRing / petalsInRing) * Math.PI * 2 + ring * 0.65;
-        const u = Math.random(); // вдоль лепестка
-        const v = (Math.random() - 0.5) * 2; // по ширине лепестка
+      while (particles.length < COUNT && attempts < COUNT * 40) {
+        attempts++;
+        const x = (Math.random() * 2 - 1) * 1.35;
+        const y = (Math.random() * 2 - 1) * 1.35;
+        const z = (Math.random() * 2 - 1) * 1.15;
+        if (!isInsideHeart3D(x, y, z)) continue;
 
-        const petalWidth = (0.42 + ring * 0.12) * Math.sin(u * Math.PI);
-        const angle = baseAngle + v * petalWidth * 0.75;
-        const radius = (1.6 + ring * 2.15) + Math.pow(u, 1.4) * (2.6 + ring * 0.65) - Math.abs(v) * 0.6;
+        // Поворачиваем так, чтобы вершина сердца была снизу, а «лобики» сверху
+        const hx = x * 12.5;
+        const hy = -y * 12.5;
+        const hz = z * 12.5;
 
-        // Чашеобразный профиль: середина ниже, края приподняты и слегка отогнуты
-        const cupY = -Math.cos(u * Math.PI * 0.75) * (5.2 - ring * 0.45)
-          + Math.pow(radius / 15, 2.1) * 6.2
-          - Math.pow(Math.abs(v), 2.4) * 1.4;
-
-        const rx = Math.cos(angle) * radius;
-        const rz = Math.sin(angle) * radius;
-        const ry = cupY + 1.5;
-
-        // 2) Объёмное 3D-сердце
-        const ht = Math.random() * Math.PI * 2;
-        const hShell = 0.65 + 0.35 * Math.cbrt(Math.random());
-        const sinT = Math.sin(ht);
-        const hx = 16 * Math.pow(sinT, 3) * hShell;
-        const hy = -(13 * Math.cos(ht) - 5 * Math.cos(2 * ht) - 2 * Math.cos(3 * ht) - Math.cos(4 * ht)) * hShell;
-        const hzThickness = 9.5 * Math.pow(Math.abs(sinT), 0.65) * (1 - 0.35 * Math.max(0, -hy / 16));
-        const hz = (Math.random() * 2 - 1) * hzThickness * hShell;
-
+        const radial = Math.min(1, Math.hypot(x, y, z) / 1.25);
         particles.push({
-          rose: { x: rx, y: ry, z: rz },
-          heart: { x: hx * 0.85, y: hy * 0.85, z: hz * 0.85 },
+          hx, hy, hz,
+          // Старт из-под розы при распаде в объём
+          sx: (Math.random() - 0.5) * 26,
+          sy: (Math.random() - 0.5) * 26,
+          sz: (Math.random() - 0.5) * 26,
           phase: Math.random() * Math.PI * 2,
-          size: 1.15 + Math.random() * 1.85,
-          hue: 340 + Math.min(18, ring * 2.5) + (Math.random() - 0.5) * 6
+          size: 1.05 + Math.random() * 1.55,
+          // Ярче в центре, глубже красный к краям
+          hue: 342 + radial * 14,
+          light: 62 - radial * 20
         });
       }
 
@@ -155,83 +184,114 @@
       addEventListener('pointerup', () => { dragging = false; });
 
       function heartbeat(sec) {
-        const p = sec % 1.05;
+        const p = sec % 1.02;
         const lub = Math.exp(-Math.pow((p - 0.14) / 0.06, 2));
-        const dub = 0.65 * Math.exp(-Math.pow((p - 0.32) / 0.055, 2));
+        const dub = 0.68 * Math.exp(-Math.pow((p - 0.31) / 0.055, 2));
         return lub + dub;
       }
 
       const phaseEl = document.getElementById('phase');
-      const projected = new Array(COUNT);
+      const projected = new Array(particles.length);
       const t0 = performance.now();
 
       function render(now) {
+        // 0..4.8s роза, 4.8..7.2s распад/сборка в 3D сердце, 7.2..16s маленькое объёмное 3D сердце
         const cycle = ((now - t0) / 1000) % 16;
-        const bloom = smoothstep(0.2, 4.6, cycle);
-        const morph = smoothstep(5.5, 7.8, cycle);
+        const roseBloom = smoothstep(0.0, 2.2, cycle);
+        const roseFade = 1 - smoothstep(4.5, 6.2, cycle);
+        const heartGather = smoothstep(4.6, 7.2, cycle);
 
-        phaseEl.textContent = morph < 0.15 ? 'ROSE' : morph < 0.85 ? 'MORPH' : '3D HEART';
+        phaseEl.textContent = cycle < 4.8 ? 'ROSE' : cycle < 7.2 ? 'MORPH' : '3D HEART';
 
         tapBoost *= 0.94;
-        const pulse = heartbeat(now / 1000) * (0.2 + 0.8 * morph) + tapBoost * 0.6;
-        const beatScale = 1 + 0.11 * pulse;
-
-        // Розу смотрим сверху-сбоку, сердце — фронтально с плавным вращением
-        const rotY = now * 0.0005 * (0.25 + 0.95 * morph) + dragX;
-        const rotX = (-0.82 * (1 - morph) + -0.12 * morph) + dragY * 0.35;
-
-        const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
-        const cosX = Math.cos(rotX), sinX = Math.sin(rotX);
+        const pulse = heartbeat(now / 1000) * (0.25 + 0.75 * heartGather) + tapBoost * 0.65;
+        const beatScale = 1 + 0.12 * pulse;
 
         ctx.globalCompositeOperation = 'source-over';
-        ctx.fillStyle = 'rgba(6, 5, 10, 0.28)';
+        ctx.fillStyle = '#06050a';
         ctx.fillRect(0, 0, w, h);
 
         const cx = w * 0.5;
-        const cy = h * 0.42;
-        const scale = Math.min(w, h) * 0.022;
+        const cy = h * 0.41;
 
-        for (let i = 0; i < COUNT; i++) {
-          const p = particles[i];
-          const open = 0.22 + 0.78 * bloom;
+        // 1) Роза как на картинке
+        if (roseFade > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = roseFade;
+          const roseSize = Math.min(w, h) * (0.36 + 0.24 * roseBloom) * (1 + 0.04 * tapBoost);
+          const roseRot = (roseBloom - 1) * 0.35 + dragX * 0.25;
+          ctx.translate(cx, cy);
+          ctx.rotate(roseRot);
 
-          let x = p.rose.x * open * (1 - morph) + p.heart.x * morph;
-          let y = p.rose.y * open * (1 - morph) + p.heart.y * morph;
-          let z = p.rose.z * open * (1 - morph) + p.heart.z * morph;
+          // Мягкое красное свечение под бутоном
+          const grad = ctx.createRadialGradient(0, 0, roseSize * 0.08, 0, 0, roseSize * 0.68);
+          grad.addColorStop(0, 'rgba(225, 29, 72, 0.35)');
+          grad.addColorStop(1, 'rgba(225, 29, 72, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(0, 0, roseSize * 0.68, 0, Math.PI * 2);
+          ctx.fill();
 
-          const flutter = Math.sin(now * 0.003 + p.phase) * 0.16 * (1 + tapBoost * 3);
-          x = (x + flutter) * beatScale;
-          y = (y + flutter) * beatScale;
-          z = z * beatScale;
-
-          const x1 = x * cosY - z * sinY;
-          const z1 = x * sinY + z * cosY;
-          const y2 = y * cosX - z1 * sinX;
-          const z2 = y * sinX + z1 * cosX;
-
-          const dist = 42;
-          const persp = dist / Math.max(12, dist + z2);
-
-          projected[i] = {
-            sx: cx + x1 * scale * persp,
-            sy: cy + y2 * scale * persp,
-            z: z2,
-            size: p.size * dpr * Math.max(0.55, Math.min(2.2, persp)),
-            hue: p.hue,
-            alpha: clamp01((0.3 + 0.7 * bloom) * (0.45 + 0.55 * clamp01((z2 + 20) / 40)))
-          };
+          if (roseReady) {
+            ctx.drawImage(roseSprite, -roseSize * 0.5, -roseSize * 0.5, roseSize, roseSize);
+          } else {
+            ctx.fillStyle = '#be123c';
+            ctx.beginPath();
+            ctx.arc(0, 0, roseSize * 0.35, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
         }
 
-        projected.sort((a, b) => a.z - b.z);
+        // 2) Полностью объёмное маленькое 3D-сердце
+        if (heartGather > 0.01) {
+          const rotY = now * 0.00085 + dragX;
+          const rotX = -0.18 + dragY * 0.45;
+          const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
+          const cosX = Math.cos(rotX), sinX = Math.sin(rotX);
 
-        ctx.globalCompositeOperation = 'lighter';
-        for (let i = 0; i < COUNT; i++) {
-          const pt = projected[i];
-          const light = 48 + Math.min(30, pulse * 26);
-          ctx.fillStyle = `hsla(${pt.hue}, 95%, ${light}%, ${pt.alpha})`;
-          ctx.beginPath();
-          ctx.arc(pt.sx, pt.sy, pt.size, 0, Math.PI * 2);
-          ctx.fill();
+          // Компактный размер, чтобы помещалось целиком с отступами
+          const scale = Math.min(w, h) * 0.0135 * (0.65 + 0.35 * heartGather);
+
+          for (let i = 0; i < particles.length; i++) {
+            const p = particles[i];
+            const scatter = 1 - heartGather;
+            const jitter = Math.sin(now * 0.003 + p.phase) * 0.22 * (1 + tapBoost * 3);
+
+            const x = (p.hx * heartGather + p.sx * scatter + jitter) * beatScale;
+            const y = (p.hy * heartGather + p.sy * scatter + jitter) * beatScale;
+            const z = (p.hz * heartGather + p.sz * scatter) * beatScale;
+
+            const x1 = x * cosY - z * sinY;
+            const z1 = x * sinY + z * cosY;
+            const y2 = y * cosX - z1 * sinX;
+            const z2 = y * sinX + z1 * cosX;
+
+            const dist = 36;
+            const persp = dist / Math.max(10, dist + z2);
+
+            projected[i] = {
+              sx: cx + x1 * scale * persp,
+              sy: cy + y2 * scale * persp,
+              z: z2,
+              size: p.size * dpr * Math.max(0.5, Math.min(2.1, persp)),
+              hue: p.hue,
+              light: p.light,
+              alpha: clamp01(heartGather * (0.35 + 0.65 * clamp01((z2 + 16) / 32)))
+            };
+          }
+
+          projected.sort((a, b) => a.z - b.z);
+
+          ctx.globalCompositeOperation = 'lighter';
+          for (let i = 0; i < projected.length; i++) {
+            const pt = projected[i];
+            const l = Math.min(82, pt.light + pulse * 18);
+            ctx.fillStyle = `hsla(${pt.hue}, 95%, ${l}%, ${pt.alpha})`;
+            ctx.beginPath();
+            ctx.arc(pt.sx, pt.sy, pt.size, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
 
         requestAnimationFrame(render);
