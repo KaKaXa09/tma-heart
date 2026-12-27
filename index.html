@@ -9,53 +9,14 @@
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
       width: 100%; height: 100%; overflow: hidden;
-      background: #06050a; color: #ffe4ea;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      background: #06050a;
       touch-action: none;
     }
     canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
-    .hud {
-      position: fixed; top: 14px; left: 16px; right: 16px;
-      display: flex; justify-content: space-between; align-items: center;
-      pointer-events: none; font-size: 11px; letter-spacing: 0.12em;
-      color: rgba(255, 195, 208, 0.82); text-transform: uppercase;
-      z-index: 2;
-    }
-    .pill {
-      padding: 4px 10px; border-radius: 999px;
-      background: rgba(36, 9, 18, 0.72);
-      border: 1px solid rgba(255, 80, 120, 0.32);
-    }
-    .code-window {
-      position: fixed; left: 6%; right: 6%; bottom: 4%; height: 20%;
-      border-radius: 14px;
-      background: rgba(16, 7, 13, 0.86);
-      border: 1px solid rgba(255, 92, 128, 0.25);
-      overflow: hidden;
-      padding: 10px 14px;
-      pointer-events: none;
-      z-index: 2;
-    }
-    .code-scroll {
-      font-size: 11.5px; line-height: 1.45; color: #fecdd3;
-      white-space: pre;
-      animation: scrollCode 16s linear infinite;
-    }
-    @keyframes scrollCode {
-      0% { transform: translateY(70%); }
-      100% { transform: translateY(-115%); }
-    }
   </style>
 </head>
 <body>
   <canvas id="c"></canvas>
-  <div class="hud">
-    <span class="pill">3D HEART</span>
-    <span class="pill">TAP: PULSE · DRAG: ROTATE</span>
-  </div>
-  <div class="code-window">
-    <div class="code-scroll" id="code"></div>
-  </div>
 
   <script>
     try {
@@ -67,13 +28,6 @@
         tg.setHeaderColor?.('#06050a');
         tg.setBackgroundColor?.('#06050a');
       }
-
-      document.getElementById('code').textContent = [
-        'inside(x,y,z) = (x^2 + 9/4 z^2 + y^2 - 1)^3 - x^2 y^3 - 9/200 z^2 y^3 <= 0',
-        'beat = 1.0 + 0.13 * lub_dub(t)',
-        'proj = project_3d(p * beat, rot_y, rot_x)',
-        'depth_sort_and_draw(proj)'
-      ].join('\n');
 
       const canvas = document.getElementById('c');
       const ctx = canvas.getContext('2d');
@@ -89,7 +43,6 @@
 
       const clamp01 = x => Math.max(0, Math.min(1, x));
 
-      // Полностью объёмное 3D-сердце (заполняет весь объём, не только контур)
       function isInsideHeart3D(x, y, z) {
         const x2 = x * x;
         const z2 = z * z;
@@ -161,15 +114,14 @@
         ctx.fillRect(0, 0, w, h);
 
         const cx = w * 0.5;
-        const cy = h * 0.42;
+        const cy = h * 0.5;
 
         const rotY = now * 0.00095 + dragX;
         const rotX = -0.18 + dragY * 0.45;
         const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
         const cosX = Math.cos(rotX), sinX = Math.sin(rotX);
 
-        // Компактный размер
-        const scale = Math.min(w, h) * 0.0135;
+        const scale = Math.min(w, h) * 0.0145;
 
         for (let i = 0; i < particles.length; i++) {
           const p = particles[i];
